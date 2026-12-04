@@ -24,8 +24,8 @@ Add these under **Settings → Secrets and variables → Actions**.
 
 | Name | Example | What |
 |---|---|---|
-| `SEAT_NUMBER` | `269` | Dream seat |
-| `SEAT_FALLBACKS` | `272,277,268,266` | Plan B, C, D… in order |
+| `SEAT_NUMBER` | `101` | Dream seat |
+| `SEAT_FALLBACKS` | `102,103,104` | Plan B, C, D… in order |
 | `DAYS_AHEAD` | `14` | How far ahead booking opens |
 | `START_TIME_LABEL` | `09:45 AM` | Booking start |
 | `END_TIME_LABEL` | `06:00 PM` | Booking end |
@@ -42,6 +42,6 @@ Add these under **Settings → Secrets and variables → Actions**.
 
 | Log line | Meaning |
 |---|---|
-| `Booked 6-269` 🎉 | Done, go back to bed |
-| `Direct 6-269 failed` | Someone was faster; tried the next seat |
+| `Booked 6-101` 🎉 | Done, go back to bed |
+| `Direct 6-101 failed` | Someone was faster; tried the next seat |
 | `401 Invalid session` | Another run kicked this one out |
