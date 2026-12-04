@@ -159,7 +159,22 @@ async function book(session, day, [id, displayName]) {
     body: payload,
     timeout: 30_000,
   });
-  log(`Booking response: ${r.message} ${r.response?.validRequests?.[0]?.ticketId ?? ""}`);
+  const ticket = r.response?.validRequests?.[0]?.ticketId;
+  log(`Booking response: ${r.message} ${ticket ?? ""}`);
+  // Without a map check first, a 200 is not proof of success: require a ticket.
+  if (!ticket) throw new Error(`no ticket in response: ${JSON.stringify(r).slice(0, 500)}`);
+}
+
+// Seat IDs are stable, so resolve them ahead of release from a date that is already open.
+async function resolveSeats(session, day) {
+  const map = await seatMap(session, day);
+  const out = [];
+  for (const n of SEATS) {
+    const seat = findSeat(map.all, n);
+    if (seat && !out.some(([id]) => id === seat[0])) out.push(seat);
+    else if (!seat) log(`Seat ${n}: not on map, skipping in direct pass`);
+  }
+  return out;
 }
 
 try {
@@ -174,10 +189,54 @@ try {
 
   const session = await login();
   log(`Logged in (user ${session.userId}).`);
-  await sleepUntil(target);
-  const s = new Date(Date.now() + SGT_MS);
+  const s = new Date(Math.max(Date.now(), target) + SGT_MS);
   const day = Date.UTC(s.getUTCFullYear(), s.getUTCMonth(), s.getUTCDate() + DAYS_AHEAD);
+
+  // Look up seat IDs on the last already-open date, so release time needs no map call.
+  let seats = [];
+  try {
+    seats = await resolveSeats(session, DAYS_AHEAD > 0 ? day - 86_400_000 : day);
+    log(`Resolved seats: ${seats.map(([id, name]) => `${name}=${id}`).join(", ")}`);
+  } catch (e) {
+    log(`Seat ID lookup failed (${e.message}); falling back to map rounds.`);
+  }
+
+  if (DRY_RUN) {
+    // Diagnostic: which map list each wanted seat is in, for the target day and the next (unreleased) one.
+    for (const d of [day, day + 86_400_000]) {
+      try {
+        const j = await call("/amenitybooking/entity/availabilityMapViewForListOfDaysOptimized", {
+          method: "POST", session,
+          body: { zoneId: ZONE_ID, availabilityRequestDto: [{ zoneId: ZONE_ID, request: { requestDetails: {
+            userId: String(session.userId), startTime: d, endTime: d + 86_399_000,
+            recurringStartTime: hhmm(START), recurringEndTime: hhmm(END) } } }] },
+        });
+        const v = j.response?.value ?? j.response ?? j;
+        const where = seats.map(([id, name]) => {
+          const k = Object.entries(v).filter(([, a]) => Array.isArray(a) && a.some((e) => e?.id === id)).map(([k]) => k);
+          return `${name}:${k.join("|") || "none"}`;
+        });
+        const counts = Object.entries(v).filter(([, a]) => Array.isArray(a)).map(([k, a]) => `${k}=${a.length}`);
+        log(`DRY_RUN ${new Date(d).toISOString().slice(0, 10)} lists [${counts.join(", ")}] seats ${where.join(", ")}`);
+      } catch (e) {
+        log(`DRY_RUN probe ${new Date(d).toISOString().slice(0, 10)} failed: ${e.message}`);
+      }
+    }
+  }
+
+  await sleepUntil(target);
   log(`Booking ${new Date(day).toISOString().slice(0, 10)} ${START}-${END}, seats: ${SEATS.join(", ")}`);
+
+  // Direct pass: book in priority order with no map call. Taken seats just fail.
+  for (const seat of seats) {
+    try {
+      await book(session, day, seat);
+      log(`Booked ${seat[1]}`);
+      process.exit(0);
+    } catch (e) {
+      log(`Direct ${seat[1]} failed: ${e.message}`);
+    }
+  }
 
   // Before release the date is not bookable yet, and right at release seats get snapped up:
   // each round re-reads the map and walks the seat list in priority order.
