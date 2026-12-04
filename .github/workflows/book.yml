@@ -2,6 +2,11 @@ name: Auto book seat
 
 on:
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Log in and resolve seats, but don't book"
+        type: boolean
+        default: false
   schedule:
     - cron: "30 19 * * *"  # 19:30 UTC daily = 03:30 SGT next day (3.5h buffer before 07:00 SGT booking open)
 
@@ -29,4 +34,5 @@ jobs:
           END_TIME_LABEL: ${{ vars.END_TIME_LABEL }}
           WAIT_BEFORE_BOOK: ${{ vars.WAIT_BEFORE_BOOK }}
           BOOK_AT_SGT: ${{ vars.BOOK_AT_SGT }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
         run: node scripts/book-seat.js
